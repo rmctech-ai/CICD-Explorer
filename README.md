@@ -34,7 +34,7 @@ GitHub → **Settings → Pages → Deploy from a branch → `main` / root → S
 
 | Area | What it does |
 |---|---|
-| **Lessons** (left) | 12 lessons grouped by track. Click to expand steps. Dots show progress. |
+| **Lessons** (left) | 16 lessons grouped by track. Click to expand steps. Dots show progress. |
 | **Diagram** tab | Animated scene for every step. |
 | **$_ COMMANDS** tab | Types out real commands/code for the step with realistic output. |
 | **▶ WORKFLOW SIMULATOR** tab | **Workflow Simulator**: write a GitHub Actions workflow, pick an event (push to main, push to a feature branch, pull request, fork PR, tag, manual dispatch, schedule) and press RUN. The simulator checks the trigger and filters, orders jobs by `needs`, expands matrices, evaluates `if:` and `${{ }}` expressions, fakes well-known actions (checkout, setup-python, configure-aws-credentials with OIDC, ECR login, docker build-push, CloudFormation deploy), shows step logs, and runs a security linter (hard-coded keys, unpinned actions, write-all tokens, script injection, pull_request_target misuse). Each challenge re-runs your workflow under several events and tells you exactly what is still missing. |
@@ -47,7 +47,7 @@ GitHub → **Settings → Pages → Deploy from a branch → `main` / root → S
 
 ---
 
-## 📚 Curriculum (12 lessons · 60 steps · 48 quiz questions · 12 hands-on challenges)
+## 📚 Curriculum (16 lessons · 80 steps · 64 quiz questions · 16 hands-on challenges)
 
 | # | Lesson | Track | You'll learn |
 |---|---|---|---|
@@ -63,6 +63,10 @@ GitHub → **Settings → Pages → Deploy from a branch → `main` / root → S
 | 10 | Supply-Chain Security for Pipelines ⚑ | SECURITY | Pin actions, least-privilege tokens, no injection |
 | 11 | Security Scanning Gates (DevSecOps) ⚑ | SECURITY | SAST, deps, secrets, IaC, containers |
 | 12 | Pipeline Ops: CodePipeline, Reuse & DORA ⚑ | OPERATIONS | Run CI/CD like a product |
+| 13 | Formatting, Linting & Coverage Gates ⚑ | BUILD & TEST | ruff format --check, coverage floors, required checks |
+| 14 | Database Migrations in the Pipeline ⚑ | DEPLOY TO AWS | test → migrate → deploy, expand/contract, DB secrets |
+| 15 | Releases, SBOMs & Provenance ⚑ | SECURITY | Tag releases, checksums, syft SBOM, signed attestations |
+| 16 | Capstone: End-to-End DevSecOps Pipeline ⚑ | OPERATIONS | PR gates → ECR → migrate → dev → approved prod |
 
 ⚑ = has a hands-on challenge.
 
@@ -71,6 +75,7 @@ GitHub → **Settings → Pages → Deploy from a branch → `main` / root → S
 - **Week 1:** Lessons 1–5 (CI/CD basics, triggers, needs & if, testing with matrix and cache, secrets & environments). Solve every simulator challenge.
 - **Week 2:** Lessons 6–9 (OIDC to AWS, IaC pipelines, containers to ECR/ECS, deployment strategies & rollback).
 - **Week 3:** Lessons 10–12 (supply-chain security, security scanning gates, CodePipeline, reusable workflows & DORA).
+- **Week 4:** Lessons 13–16 (quality gates, database migrations, releases with SBOM and provenance, and the end-to-end capstone pipeline).
 
 **Capstone:** In your own GitHub repo, build lint → test → security gate → OIDC deploy of a SAM app to dev, a manual-approval production environment with a canary alias, and a rollback workflow. Pin every third-party action, add Dependabot, and track DORA metrics for two weeks. Document it in the README.
 

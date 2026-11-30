@@ -254,3 +254,87 @@ _Auto-generated from the CI/CD Explorer lessons. One master memory hook + the ke
 - **Concurrency & timeouts**: concurrency for order, timeout-minutes for sanity.
 - **DORA metrics**: Frequent, Fast, Few failures, Fixed fast.
 
+## 13 · Formatting, Linting & Coverage Gates
+
+> ★ "Format, lint, test with coverage: all required, all automatic."
+
+| Command | What it does |
+|---|---|
+| `ruff format --check .` | style gate |
+| `ruff check .` | lint |
+| `pytest --cov=src --cov-fail-under=80` | coverage gate |
+| `setup-python cache: pip` | speed |
+| `required status checks` | mandatory gates |
+| `gh pr checks` | see results |
+
+**Memory hooks:**
+
+- **Formatting in check mode**: "--check in CI, --write on your laptop."
+- **Linting**: "Config in the repo, same rules everywhere."
+- **Coverage thresholds**: "Coverage is a floor, not a goal."
+- **Fast feedback: parallel jobs + cache**: "Parallel jobs, one status each."
+- **Required status checks**: "Required checks turn advice into rules."
+
+## 14 · Database Migrations in the Pipeline
+
+> ★ "Expand, deploy, contract: never break the running version."
+
+| Command | What it does |
+|---|---|
+| `alembic revision -m "msg"` | new migration |
+| `alembic upgrade head` | apply |
+| `test → migrate → deploy` | order via needs |
+| `env: DATABASE_URL: ${{ secrets.DATABASE_URL }}` | secret to one step |
+| `expand → backfill → contract` | zero downtime |
+| `snapshot + roll forward` | recovery |
+
+**Memory hooks:**
+
+- **Migrations are versioned code**: "Schema changes live in git, applied in order."
+- **Order: test → migrate → deploy**: "Migrate once, then deploy."
+- **Database credentials as secrets**: "DATABASE_URL comes from secrets, scoped to one step."
+- **Expand / contract**: "Add first, remove last, never rename in place."
+- **When a migration fails**: "Snapshot, rehearse, roll forward."
+
+## 15 · Releases, SBOMs & Provenance
+
+> ★ "Tag → build once → checksum + SBOM + attestation → release."
+
+| Command | What it does |
+|---|---|
+| `on: push: tags: ["v*"]` | release trigger |
+| `${{ github.ref_name }}` | the tag |
+| `sha256sum f > checksums.txt` | integrity |
+| `syft dir:. -o spdx-json=sbom.spdx.json` | SBOM |
+| `actions/attest-build-provenance@v2` | provenance |
+| `gh release create $TAG files --generate-notes` | publish |
+
+**Memory hooks:**
+
+- **Tag-triggered releases**: "Tags trigger releases; ref_name is the version."
+- **Build once, checksum everything**: "Same bytes everywhere, verified by hash."
+- **SBOM: what is inside**: "No SBOM, no idea if you're affected."
+- **Signed provenance**: "Prove who built it, from what."
+- **Publish the release**: "contents: write only where you release."
+
+## 16 · Capstone: End-to-End DevSecOps Pipeline
+
+> ★ "Gates on every PR, the full path on main, humans approve prod."
+
+| Command | What it does |
+|---|---|
+| `PR: style · test · security` | gates |
+| `if: github.ref == 'refs/heads/main'` | main-only jobs |
+| `image ⟂ migrate → deploy-dev → deploy-prod` | order |
+| `environment: production` | approval |
+| `id-token: write per AWS job` | least privilege |
+| `DORA + rollback drill` | operate |
+
+**Memory hooks:**
+
+- **Triggers and global settings**: "Read-only by default, write where needed."
+- **Gates in parallel**: "Three gates, three required checks."
+- **Build the image and migrate**: "Main only: build once, migrate once."
+- **Dev, then approved prod**: "Same artifact, dev first, approval for prod."
+- **Operate it**: "Measure DORA, rehearse rollback, update pins."
+

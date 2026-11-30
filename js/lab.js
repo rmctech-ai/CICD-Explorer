@@ -108,6 +108,7 @@ window.CI = (function () {
     Object.entries(wf.jobs || {}).forEach(([jid, j]) => arr(j && j.steps).forEach(s => { if (s && s.run && injRe.test(String(s.run))) add('HIGH', `Script injection risk in job "${jid}": untrusted github.event/head_ref data inside run:`, 'Pass it through env: (e.g. env: TITLE: ${{ github.event.issue.title }}) and use "$TITLE" in the script.');
       if (s && s.run && /echo[^\n]*\$\{\{\s*secrets\./.test(String(s.run))) add('MEDIUM', `Step in "${jid}" echoes a secret`, 'Never print secrets; GitHub masks known secrets but derived values leak.'); }));
     if (onKeys.includes('pull_request_target') && /github\.event\.pull_request\.head\.(sha|ref)/.test(text)) add('CRITICAL', 'pull_request_target + checkout of the PR head runs untrusted fork code with secrets', 'Use pull_request for untrusted code, or never check out the PR head in pull_request_target.');
+    if (/postgres(ql)?:\/\/[^\s:@\/]+:[^\s@$]+@/.test(text)) add('CRITICAL', 'A database URL with a password is hard-coded in the workflow', 'Store it as a secret and pass it with env: DATABASE_URL: ${{ secrets.DATABASE_URL }}.');
     if (/secrets\.AWS_ACCESS_KEY_ID/.test(text)) add('MEDIUM', 'Long-lived AWS access keys stored as GitHub secrets', 'Switch to OIDC: permissions id-token: write + role-to-assume.');
     return F;
   }
@@ -135,6 +136,7 @@ window.CI = (function () {
       }
       else if (base === 'aws-actions/amazon-ecr-login') { if (!st.aws) return fail('Unable to locate credentials (configure-aws-credentials must run first in this job)'); st.ecr = true; st.outputs[step.id || 'login-ecr'] = { registry: '111122223333.dkr.ecr.ap-southeast-1.amazonaws.com' }; log.push('Logged in to 111122223333.dkr.ecr.ap-southeast-1.amazonaws.com'); }
       else if (base === 'docker/build-push-action') { const tags = interp(w.tags || '', ctx); log.push(`Building image ${tags || '(untagged)'}`); if (String(w.push) === 'true') { if (!st.ecr) return fail('denied: requires authentication (log in to the registry first)'); st.pushed = tags; log.push(`Pushed ${tags}`); } }
+      else if (base === 'actions/attest-build-provenance') { if (job.perms['id-token'] !== 'write' || job.perms.attestations !== 'write') return fail('Failed to get ID token / create attestation (the job needs permissions: id-token: write and attestations: write)'); st.attested = interp(w['subject-path'] || w['subject-name'] || 'artifact', ctx); log.push(`Attestation created for ${st.attested}`); log.push('Provenance signed with Sigstore and stored in the transparency log'); }
       else if (base === 'github/codeql-action/init' || base === 'github/codeql-action/analyze') log.push('CodeQL: 0 alerts');
       else if (base === 'aws-actions/aws-cloudformation-github-deploy') { if (!st.aws) return fail('Unable to locate credentials'); st.deployed.push(interp(w.name || 'stack', ctx)); log.push(`Stack ${interp(w.name || 'stack', ctx)} UPDATE_COMPLETE`); }
       else if (/^\.\//.test(u)) log.push(`Running local action ${u}`);
@@ -146,10 +148,22 @@ window.CI = (function () {
       const lines = script.split('\n').map(s => s.trim()).filter(Boolean);
       for (const line of lines) {
         log.push('$ ' + line);
-        const needsCode = /^(pytest|python|pip|npm|cfn-lint|checkov|sam|terraform|docker|make)\b/.test(line);
+        const needsCode = /^(pytest|python|pip|npm|cfn-lint|checkov|sam|terraform|docker|make|ruff|black|bandit|alembic|tar|syft|sha256sum|semgrep|gitleaks)\b/.test(line);
         if (needsCode && !st.checkedOut) return fail(`${line.split(' ')[0]}: no such file or directory (did you forget actions/checkout?)`);
         if (/^exit\s+[1-9]/.test(line)) return fail(`Process completed with exit code ${line.split(/\s+/)[1]}.`);
-        if (/^pytest/.test(line)) { if (opts.failTests) { log.push('FAILED tests/test_invoice.py::test_total - assert 110 == 120'); log.push('1 failed, 11 passed in 0.84s'); return fail('Process completed with exit code 1.'); } log.push('12 passed in 0.81s'); }
+        if (/^(ruff format --check|black --check|gofmt -l|prettier --check)/.test(line)) { if (opts.unformatted) { log.push('Would reformat: src/invoice.py'); log.push('1 file would be reformatted, 23 files already formatted'); return fail('Process completed with exit code 1.'); } log.push('24 files already formatted'); }
+        else if (/^pytest.*--cov/.test(line)) { const m = line.match(/--cov-fail-under[= ](\d+)/); if (opts.failTests) { log.push('FAILED tests/test_invoice.py::test_total - assert 110 == 120'); log.push('1 failed, 11 passed in 0.88s'); return fail('Process completed with exit code 1.'); } const cov = opts.coverage != null ? opts.coverage : 86; log.push('12 passed in 0.93s'); log.push(`TOTAL    412     58    ${cov}%`); if (m && cov < +m[1]) { log.push(`FAIL Required test coverage of ${m[1]}% not reached. Total coverage: ${cov}.00%`); return fail('Process completed with exit code 1.'); } if (m) log.push(`Required test coverage of ${m[1]}% reached. Total coverage: ${cov}.00%`); }
+        else if (/^(bandit|pip-audit|gitleaks|trivy|semgrep)/.test(line)) { log.push(/^pip-audit/.test(line) ? 'No known vulnerabilities found' : /^gitleaks/.test(line) ? 'no leaks found' : /^trivy/.test(line) ? 'Total: 0 (HIGH: 0, CRITICAL: 0)' : 'No issues identified.'); st.scanned = true; }
+        else if (/^(alembic upgrade|goose .*up|flyway migrate|npx prisma migrate deploy|python manage\.py migrate)/.test(line)) {
+          const envAll = Object.assign({}, ctx.lookup('env') || {}, step.env || {}); let url = envAll.DATABASE_URL; try { url = url ? interp(String(url), ctx) : url; } catch (e) {}
+          if (!url) return fail('sqlalchemy.exc.ArgumentError: could not parse DATABASE_URL (set env: DATABASE_URL: ${{ secrets.DATABASE_URL }} on this step)');
+          if (opts.migrationFails) { log.push('INFO  [alembic] Running upgrade 41a9 -> 42b0, add invoices.currency'); return fail('psycopg.errors.DuplicateColumn: column "currency" already exists'); }
+          log.push('INFO  [alembic] Context impl PostgresqlImpl.'); log.push('INFO  [alembic] Running upgrade 41a9 -> 42b0, add invoices.currency (nullable)'); st.migrated = true; }
+        else if (/^sha256sum/.test(line)) { log.push('b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c  dist/app.tar.gz'); st.checksum = true; }
+        else if (/^syft /.test(line)) { log.push('✔ Cataloged packages [142 packages]'); log.push('Wrote SBOM to sbom.spdx.json'); st.sbom = true; }
+        else if (/^(tar |zip |python -m build|npm run build|go build)/.test(line)) { log.push('built dist/app.tar.gz'); st.built = true; }
+        else if (/^gh release create/.test(line)) { if (job.perms.contents !== 'write') return fail('HTTP 403: Resource not accessible by integration (the job needs permissions: contents: write)'); const m = line.match(/gh release create\s+(\S+)/); st.release = m ? m[1] : 'release'; log.push(`https://github.com/rmctech-ai/app/releases/tag/${st.release}`); }
+        else if (/^pytest/.test(line)) { if (opts.failTests) { log.push('FAILED tests/test_invoice.py::test_total - assert 110 == 120'); log.push('1 failed, 11 passed in 0.84s'); return fail('Process completed with exit code 1.'); } log.push('12 passed in 0.81s'); }
         else if (/^pip install/.test(line)) log.push('Successfully installed ' + line.replace(/^pip install\s+/, '').replace(/-r\s+\S+/, 'requirements'));
         else if (/^npm (ci|install)/.test(line)) log.push('added 312 packages in 6s');
         else if (/^npm test/.test(line)) log.push('Tests: 18 passed, 18 total');
@@ -191,7 +205,7 @@ window.CI = (function () {
     try { Object.keys(wf.jobs).forEach(id => visit(id, [])); } catch (e) { R.error = e.message; return R; }
     const [trig, reason] = triggers(wf.on, ev); R.triggered = trig; R.reason = reason;
     if (!trig) { R.ok = true; return R; }
-    const secrets = Object.assign({ GITHUB_TOKEN: '***' }, opts.secrets || { AWS_ACCOUNT_ID: '111122223333' });
+    const secrets = Object.assign({ GITHUB_TOKEN: '***' }, opts.secrets || { AWS_ACCOUNT_ID: '111122223333', DATABASE_URL: 'postgresql://app:***@db.internal:5432/app' });
     const vars = Object.assign({ AWS_REGION: 'ap-southeast-1' }, opts.vars || {});
     const results = {}; const artifacts = {};
     const topPerms = isObj(wf.permissions) ? wf.permissions : wf.permissions === 'write-all' ? { 'id-token': 'write', contents: 'write' } : {};
@@ -236,7 +250,7 @@ window.CI = (function () {
         }
         if (failed) { J.status = 'failure'; jobStatus = 'failure'; }
         Object.assign(artifacts, st.artifacts);
-        J.aws = st.aws; J.deployed = st.deployed; J.pushed = st.pushed;
+        J.aws = st.aws; J.deployed = st.deployed; J.pushed = st.pushed; J.migrated = !!st.migrated; J.release = st.release || null; J.attested = st.attested || null; J.sbom = !!st.sbom; J.checksum = !!st.checksum;
         if (isObj(j.outputs)) for (const [k, v] of Object.entries(j.outputs)) { try { jobOutputs[k] = interp(v, baseCtx(m, 'success')); } catch (e) { jobOutputs[k] = ''; } }
         R.jobs.push(J);
       }
